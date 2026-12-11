@@ -1,0 +1,34 @@
+# Pronunciations CMUdict lacks, or where we choose a different one. Same format as CMUdict
+# (ARPAbet, stress digit on each vowel: 1 primary, 2 secondary, 0 none).
+# An entry here wins over CMUdict. Written by hand (Claude, 2026-12-11): review welcome.
+
+# override: CMUdict has only "TIM-ber"; musicians say "TAM-ber"
+timbre T AE1 M B ER0
+# override: CMUdict has the German-style "hairts"
+hertz HH ER1 T S
+
+anechoic AE2 N AH0 K OW1 IH0 K
+antinode AE1 N T IY0 N OW2 D
+arpeggio AA0 R P EH1 JH IY0 OW0
+backbeat B AE1 K B IY2 T
+chromatic K R OW0 M AE1 T IH0 K
+consonance K AA1 N S AH0 N AH0 N S
+diminuendo D IH0 M IH2 N Y UW0 EH1 N D OW0
+glissando G L IH0 S AA1 N D OW0
+infrasound IH1 N F R AH0 S AW2 N D
+mellifluous M AH0 L IH1 F L UW0 AH0 S
+microtone M AY1 K R OW0 T OW2 N
+monochord M AA1 N AH0 K AO2 R D
+nocturne N AA1 K T ER0 N
+pentatonic P EH2 N T AH0 T AA1 N IH0 K
+plangent P L AE1 N JH AH0 N T
+polyrhythm P AA1 L IY0 R IH2 DH AH0 M
+rubato R UW0 B AA1 T OW0
+sawtooth S AO1 T UW2 TH
+semitone S EH1 M IY0 T OW2 N
+soundboard S AW1 N D B AO2 R D
+susurrus S UW0 S ER1 AH0 S
+thrum TH R AH1 M
+tintinnabulation T IH2 N T IH0 N AE2 B Y AH0 L EY1 SH AH0 N
+tremolo T R EH1 M AH0 L OW2
+tritone T R AY1 T OW2 N

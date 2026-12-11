@@ -5,8 +5,21 @@ or on a free board. "Magnetic Poetry" is a working name. Deploys to GitHub Pages
 https://github.com/harmonicsystems/magnetic-poetry (remote uses the `github-harmonicsystems`
 SSH alias).
 
-Status: spec only, nothing built yet (2026-12-11). David's original notes are kept at the
-bottom; when this spec and those notes disagree, ask.
+Status (2026-12-11): the spec, the word-data build and the first topic (music, 298 words).
+No app yet. David's original notes are kept at the bottom; when this spec and those notes
+disagree, ask.
+
+## What exists
+
+| Path | What it is |
+|---|---|
+| `words/<topic>.tsv` | Hand-curated topic lists, **the source of truth**: word, tier, part of speech, group, optional pronunciation variant. Only `music.tsv` so far |
+| `words/pron-extra.txt` | Pronunciations CMUdict lacks or gets wrong for our use (CMUdict format). Wins over CMUdict |
+| `tools/build-words.py` | `python3 tools/build-words.py` joins the lists to CMUdict and writes `data/words.json`. Writes nothing and exits 1 if any word lacks a pronunciation |
+| `tools/vendor/cmudict/` | CMUdict and its license (BSD-style: keep the notice, credit CMU in the app). Build input only, never shipped whole |
+| `data/words.json` | Generated, committed. Per word: `tier`, `pos`, `topics` (topic → group), `syl`, `stress`, `rhyme` (from the last primary stress to the end), `ph` |
+
+Never edit `data/words.json` by hand: change a `.tsv` or `pron-extra.txt` and rebuild.
 
 ## The idea
 
@@ -38,10 +51,17 @@ One gesture everywhere. The neighbors come in three families:
   source. The app says it is a curated list, not a full etymology.
 
 ### 3. Vocabulary in tiers and topics
-- **Tiers by age range**, each one containing the tiers below it. Proposed, not settled:
-  early reader (about 5-7), growing reader (8-12), open (teen and adult).
-- **Topics** cut across tiers: nature, weather, feelings, food, music, animals, home, night,
-  and so on. A kit mixes one or more topics with the glue words.
+- **Tiers by age range**, each one containing the tiers below it (David confirmed
+  2026-12-11): 1 early reader (about 5-7), 2 growing reader (8-12), 3 open (teen and adult).
+- **Topics** cut across tiers (confirmed the same day): nature, weather, feelings, food,
+  music, animals, home, night. A kit mixes one or more topics with the glue words.
+- **Music is the deep topic.** David knows acoustics best and asked for it to be both
+  technical and lyrical, so it carries real vocabulary (formant, antinode, temperament,
+  comma, sympathetic) beside the lyrical (shimmer, linger, plangent, susurrus). Its groups:
+  everyday, acoustics, tuning, voice, rhythm, song, instrument, motion, colour. Other topics
+  can be much smaller. Musical terms keep the pronunciation musicians use ("TAM-ber").
+- Within a topic, **groups** let a kit be balanced (some things, some verbs, some qualities)
+  rather than dealt blind.
 - Every word carries: syllables, stress, pronunciation (for rhyme and alliteration), part of
   speech, tier, topics.
 - All word data ships with the app: offline, private, no lookups sent anywhere.
@@ -100,8 +120,11 @@ One gesture everywhere. The neighbors come in three families:
 6. Later: Madlibs templates, roots, image export.
 
 ## Open questions
-- Tier boundaries and the topic list (proposed above, not confirmed by David).
-- Where the kids' word lists come from, and who reviews them.
+- The tier given to each music word is Claude's first pass and waits for David's review.
+- Rhymes are only found inside the loaded lists so far (music: 35 rhyme groups, 209 words
+  with no rhyme partner). Tap-to-swap needs a wider general vocabulary behind the topics.
+- Synonyms, antonyms and roots have no data yet; WordNet's license is still to be checked.
+- Where the kids' word lists for the other topics come from, and who reviews them.
 - Whether a kit can be re-dealt mid-poem without losing placed tiles (leaning: yes, placed
   tiles stay).
 
