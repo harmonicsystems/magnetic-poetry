@@ -1,0 +1,47 @@
+# Word forms the spelling rules get wrong, and forms a word should not have.
+# Columns (tab-separated): word, form, spelling.  A spelling of - means "no such form".
+#   forms: s (she sings), ing (singing), past (sang), pp (has sung), pl (more than one)
+# Everything not listed here is spelled by rule in tools/build-words.py.
+
+# --- verbs that change their vowel
+sing	past	sang
+sing	pp	sung
+ring	past	rang
+ring	pp	rung
+swing	past	swung
+hear	past	heard
+shake	past	shook
+shake	pp	shaken
+rise	past	rose
+rise	pp	risen
+fall	past	fell
+fall	pp	fallen
+bend	past	bent
+slide	past	slid
+beat	past	beat
+beat	pp	beaten
+
+# --- spellings
+echo	s	echoes
+echo	pl	echoes
+spectrum	pl	spectra
+
+# --- no plural: already plural, a unit, or not something you count
+lips	pl	-
+hertz	pl	-
+doppler	pl	-
+music	pl	-
+thunder	pl	-
+feedback	pl	-
+static	pl	-
+ultrasound	pl	-
+infrasound	pl	-
+intonation	pl	-
+euphony	pl	-
+polyphony	pl	-
+counterpoint	pl	-
+syncopation	pl	-
+interference	pl	-
+consonance	pl	-
+rubato	pl	-
+susurrus	pl	-

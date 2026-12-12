@@ -5,8 +5,8 @@ or on a free board. "Magnetic Poetry" is a working name. Deploys to GitHub Pages
 https://github.com/harmonicsystems/magnetic-poetry (remote uses the `github-harmonicsystems`
 SSH alias).
 
-Status (2026-12-11): the spec, the word-data build and the first topic (music, 298 words).
-No app yet. David's original notes are kept at the bottom; when this spec and those notes
+Status (2026-12-11): the spec, the word-data build, the first topic (music, 298 words) and a
+first phone layout (haiku only, music words only). No PWA parts, no URL preset, no print yet. David's original notes are kept at the bottom; when this spec and those notes
 disagree, ask.
 
 ## What exists
@@ -17,9 +17,34 @@ disagree, ask.
 | `words/pron-extra.txt` | Pronunciations CMUdict lacks or gets wrong for our use (CMUdict format). Wins over CMUdict |
 | `tools/build-words.py` | `python3 tools/build-words.py` joins the lists to CMUdict and writes `data/words.json`. Writes nothing and exits 1 if any word lacks a pronunciation |
 | `tools/vendor/cmudict/` | CMUdict and its license (BSD-style: keep the notice, credit CMU in the app). Build input only, never shipped whole |
+| `words/forms.tsv` | Irregular forms (sing / sang / sung, spectrum / spectra) and forms a word must not have (`-`: no plural of "music"). Everything else is spelled by rule in the build |
+| `words/glue.tsv` | The small words (the, a, and, ...). In the app they sit in their own row, in this file's order, and never run out |
+| `index.html` | Markup and all the CSS. Phone: head, poem lines, buttons, tray, add-a-word. From 820 px wide: poem left, tray right |
+| `js/app.js` | The whole app so far: `FORMS`, the state `S` (saved to `localStorage` `magnetic-poetry`), `deal()` (seeded, balanced across a topic's groups, placed tiles stay), `neighbors()` (the families in the tap sheet), `render()` / `renderSheet()`, one click handler |
 | `data/words.json` | Generated, committed. Per word: `tier`, `pos`, `topics` (topic → group), `syl`, `stress`, `rhyme` (from the last primary stress to the end), `ph` |
 
 Never edit `data/words.json` by hand: change a `.tsv` or `pron-extra.txt` and rebuild.
+
+**Run it**: `python3 -m http.server 4180` in this folder, then http://127.0.0.1:4180 (the
+page fetches `data/words.json`, so opening the file directly won't work).
+
+How the layout behaves today:
+- The active line has the green edge; tapping a tray word puts it there. Tapping a line or
+  its count ("4 of 5") makes it the active line.
+- Tapping a placed word opens the sheet: Rhymes, Starts alike, More <group> words, Same beat
+  (each only when it has words in the current tier; each chip shows its syllable count), then
+  Earlier / Later / Line up / Line down / Back to tray. Picking a chip swaps the word in place.
+- **Word forms** (2026-12-11, David's request): the sheet's first family is "Change its form".
+  Verbs carry s / ing / past (and pp when it differs: sung, shaken), nouns a plural; 474 forms
+  in all, each with its own syllables and rhyme key, so "singing" rhymes with "ringing".
+  The build takes a form's pronunciation from CMUdict when listed, else builds it by rule and
+  prints those spellings for a read (85 today, all checked by eye). A word in a form offers
+  its neighbors in the same form ("singing" → "humming", "swaying"). The progressive is two
+  tiles: "is" from the small words, then the -ing form. Adjectives have no forms yet
+  (louder, loudest). Typing a form ("melodies") is recognised as the listed word's form.
+- A typed word gets a dashed edge and a guessed syllable count the writer can nudge in the
+  sheet. "More <group> words" stands in for meaning until there is thesaurus data.
+- Checked in Chromium at 390 px and 1469 px wide (2026-12-11). **Not yet tried on a phone.**
 
 ## The idea
 
@@ -30,21 +55,29 @@ related word.** The magnets are the familiar part; the swap is what this app is 
 
 ### 1. Tiles: a kit, plus your own words
 - A poem starts from a **kit**: about 150 tiles drawn from the bundled vocabulary, chosen by
-  tier and topic (see part 3). A kit includes the small glue words (the, of, and, -s, -ing).
+  tier and topic (see part 3). A kit includes the small glue words (the, of, and).
+- A kit also holds a few **suffix tiles**: -s, -ed, -ing, -ly, -er, -est. They are for play
+  and for the printed sheets. When one lands right after a word, the app offers the real
+  form ("hum + ing: humming?") and never forces it: the writer may want "shimmerish".
 - The writer can always **type a word in** to make a tile. Typed words are never blocked or
   filtered: the writer chose them.
 - A kit is reproducible from `tier + topics + seed`, so a link or a printout never has to
   carry 150 words.
 
 ### 2. Tap a tile, see its neighbors
-One gesture everywhere. The neighbors come in three families:
+One gesture everywhere. The neighbors come in four families:
 
-| By sound | By meaning | By origin |
-|---|---|---|
-| rhyme, near rhyme | synonym, antonym | shared root |
-| alliteration, same stress pattern | broader / narrower word | |
+| By form | By sound | By meaning | By origin |
+|---|---|---|---|
+| plural, -s, -ing, past | rhyme, near rhyme | synonym, antonym | shared root |
+| past participle (sung) | alliteration, same stress pattern | broader / narrower word | |
 
 - Picking a neighbor swaps the tile in place; the form's counts update live.
+- **Form comes first** because it is the swap a writer needs most: "sing" becomes "sang"
+  without leaving the line. Magnetry (iOS) works this way; suffix-tile apps can't spell
+  sang, leaves or humming.
+- "a" and "an" are each other's neighbors, so "a aria" is one tap from "an aria". No
+  warning is shown.
 - Neighbors respect the current vocabulary tier (a kids' kit never suggests an out-of-tier
   word), with a plain "show more words" way out.
 - Shared roots come from a small curated list of Latin, Greek and Germanic roots, each with a
@@ -61,9 +94,11 @@ One gesture everywhere. The neighbors come in three families:
   everyday, acoustics, tuning, voice, rhythm, song, instrument, motion, colour. Other topics
   can be much smaller. Musical terms keep the pronunciation musicians use ("TAM-ber").
 - Within a topic, **groups** let a kit be balanced (some things, some verbs, some qualities)
-  rather than dealt blind.
+  rather than dealt blind. A kit also aims for a mix of word types. The starting guess is
+  about 4 nouns to 3 verbs to 2 adjectives, plus glue; tune it by writing with real kits.
 - Every word carries: syllables, stress, pronunciation (for rhyme and alliteration), part of
-  speech, tier, topics.
+  speech, tier, topics, and its **forms** (plural; -s, -ing, past, past participle), each
+  form with its own syllables, stress and rhyme. Irregular forms live in `words/forms.tsv`.
 - All word data ships with the app: offline, private, no lookups sent anywhere.
 - Candidate sources: a pronouncing dictionary (CMUdict) for syllables, stress and rhyme; a
   thesaurus (WordNet) for synonyms and antonyms; published age-of-acquisition or graded word
@@ -76,8 +111,15 @@ One gesture everywhere. The neighbors come in three families:
 - A form is a frame: lines with a target (syllables, and for some forms a rhyme scheme).
   A haiku shows 5 · 7 · 5 filling up. A line that runs to 8 reads "8", with no red and no
   error. Syllable counts are arguable ("fire", "poem"), so the count is information only.
+- **A word with two honest counts keeps both.** CMUdict gives "fire" 1 or 2 and "every" 2 or
+  3; the word keeps both, and its line shows a range ("6-7 of 7"). `pron-extra.txt` adds
+  the counts CMUdict lacks ("evening" with 3). Haiku poets back this: the Haiku Society of
+  America calls strict 5-7-5 a misreading of Japanese sound units. Not built yet.
 - **Madlibs / lyric mode is the same engine turned inside out**: a template is a poem where
-  some tiles are slots tagged by type (noun, 2 syllables, rhymes with line 1). Locking tiles
+  some tiles are slots, tagged the way Mad Libs labels its blanks: a part of speech, a form
+  and an optional group ("verb, -ing form", "a word from voice"), plus sound targets
+  ("2 syllables", "rhymes with line 1"). For tier 1 the label is plain words ("a doing
+  word", "a sound word"). Locking tiles
   and shuffling the rest is the lyric-writing move. Second version, but design the data so
   a tile can be a slot from the start.
 
@@ -123,7 +165,13 @@ One gesture everywhere. The neighbors come in three families:
 - The tier given to each music word is Claude's first pass and waits for David's review.
 - Rhymes are only found inside the loaded lists so far (music: 35 rhyme groups, 209 words
   with no rhyme partner). Tap-to-swap needs a wider general vocabulary behind the topics.
-- Synonyms, antonyms and roots have no data yet; WordNet's license is still to be checked.
+- Synonyms, antonyms and roots have no data yet. WordNet's license allows bundling for any
+  purpose if its copyright notice and disclaimer ship with the app and Princeton's name
+  stays out of promotion (checked 2026-12-12 via SPDX).
+- The Kuperman et al. (2012) age-of-acquisition ratings for 30,000 words could check the
+  tiers. Their license is not checked yet.
+- The research behind the form swap, suffix tiles, slot labels and syllable ranges:
+  https://claude.ai/artifact/46LF6dXkvhFCypyxEvmyKe
 - Where the kids' word lists for the other topics come from, and who reviews them.
 - Whether a kit can be re-dealt mid-poem without losing placed tiles (leaning: yes, placed
   tiles stay).

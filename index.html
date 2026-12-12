@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Magnetic Poetry</title>
+<meta name="description" content="Build a poem from word tiles. Tap any word to swing it to a related one.">
+<meta name="theme-color" content="#f3eee4">
+<style>
+  :root {
+    --bg: #f3eee4; --panel: #ebe4d6; --tile: #fcfaf5; --edge: #cdc3b0;
+    --ink: #38322a; --soft: #7a7163; --accent: #5f7a68; --accent-bg: #e3e8dc;
+    --tile-font: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --ui-font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #23211d; --panel: #2c2a25; --tile: #38352f; --edge: #55504666;
+      --ink: #e9e3d6; --soft: #a59c8c; --accent: #9db5a4; --accent-bg: #333a33;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink); font: 16px/1.4 var(--ui-font);
+    display: grid; height: 100dvh;
+    grid-template: "head" auto "poem" auto "bar" auto "tray" 1fr "add" auto / 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  header { grid-area: head; display: flex; align-items: baseline; gap: 12px; padding: 14px 16px 6px; }
+  h1 { font: 600 22px var(--ui-font); margin: 0; flex: 1; }
+  header label { color: var(--soft); font-size: 14px; }
+  select { background: var(--tile); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px; margin-left: 4px; }
+
+  #poem { grid-area: poem; padding: 4px 10px; display: grid; gap: 6px; }
+  .line {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 60px;
+    padding: 8px 6px 8px 8px; border-radius: 10px; border-left: 3px solid transparent;
+  }
+  .line.active { background: var(--panel); border-left-color: var(--accent); }
+  .line .hint { color: var(--soft); font-size: 14px; }
+  .count {
+    margin-left: auto; background: none; border: 0; color: var(--soft);
+    font: 14px ui-monospace, "SF Mono", Menlo, monospace; padding: 10px 6px; white-space: nowrap;
+  }
+
+  .tile {
+    font: 19px/1 var(--tile-font); background: var(--tile); color: var(--ink);
+    border: 1px solid var(--edge); border-radius: 4px; padding: 0 11px; min-height: 44px;
+    box-shadow: 0 1px 0 var(--edge);
+  }
+  .tile.typed { border-style: dashed; }
+  .tile sub { font: 11px ui-monospace, Menlo, monospace; color: var(--soft); margin-left: 5px; vertical-align: baseline; }
+
+  .bar { grid-area: bar; display: flex; gap: 8px; padding: 6px 16px 10px; }
+  .bar button, #add button, .acts button, #done {
+    background: none; border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; font-size: 14px; min-height: 40px;
+  }
+  .bar .push { margin-left: auto; }
+
+  #tray { grid-area: tray; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--edge); min-height: 0; }
+  #glue { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px; border-bottom: 1px solid var(--edge); scrollbar-width: none; }
+  #glue .tile { flex: none; font-size: 17px; min-height: 40px; }
+  #kit { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; }
+  #kit:empty::after { content: "Every word is on the page. New words deals more."; color: var(--soft); font-size: 14px; }
+
+  #add { grid-area: add; display: flex; gap: 8px; padding: 8px 12px 10px; background: var(--panel); }
+  #add input { flex: 1; min-width: 0; background: var(--tile); border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; font-size: 16px; }
+
+  dialog {
+    border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 76dvh;
+    background: var(--bg); color: var(--ink); border-radius: 16px 16px 0 0; overflow-y: auto;
+  }
+  dialog::backdrop { background: rgb(0 0 0 / .28); }
+  .sheet { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
+  .sheet-head { display: flex; align-items: baseline; gap: 10px; }
+  .sheet-head h2 { font: 26px var(--tile-font); margin: 0; }
+  .sheet-head p { margin: 0; color: var(--soft); font-size: 14px; flex: 1; }
+  .sheet h3 { font: 600 13px var(--ui-font); color: var(--soft); margin: 0 0 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--edge); padding-top: 14px; }
+  .acts button:disabled { opacity: .35; cursor: default; }
+  .quiet { color: var(--soft); font-size: 14px; margin: 0; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); border-radius: 999px; padding: 8px 16px; font-size: 14px;
+    display: flex; gap: 12px; align-items: center; white-space: nowrap;
+  }
+  #toast:empty { display: none; }
+  #toast button { background: none; border: 0; color: inherit; text-decoration: underline; padding: 4px; }
+
+  /* Tablets and laptops: the poem on the left, the words beside it. */
+  @media (min-width: 820px) {
+    body { grid-template: "head head" auto "poem tray" auto "bar tray" auto ". tray" 1fr ". add" auto / minmax(0, 1fr) minmax(320px, 420px); }
+    #poem { padding: 12px 24px; gap: 10px; }
+    header { padding: 20px 28px 6px; }
+    .bar { padding: 6px 28px; }
+    .tile { font-size: 21px; }
+    #tray { border-top: 0; border-left: 1px solid var(--edge); }
+    #add { border-left: 1px solid var(--edge); }
+    dialog { margin: auto; border-radius: 16px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="form">Haiku</h1>
+    <label>Words for
+      <select id="tier">
+        <option value="1">ages 5–7</option>
+        <option value="2">ages 8–12</option>
+        <option value="3">everyone</option>
+      </select>
+    </label>
+  </header>
+
+  <section id="poem" aria-label="Your poem"></section>
+
+  <div class="bar">
+    <button id="copy" type="button">Copy</button>
+    <button id="clear" type="button">Clear lines</button>
+    <button id="redeal" type="button" class="push">New words</button>
+  </div>
+
+  <section id="tray" aria-label="Word tiles">
+    <div id="glue" aria-label="Small words, these never run out"></div>
+    <div id="kit" aria-label="Music words"></div>
+  </section>
+
+  <form id="add" autocomplete="off">
+    <input id="word" type="text" maxlength="24" placeholder="Add your own word" aria-label="Add your own word" autocapitalize="none" spellcheck="false" enterkeyhint="done">
+    <button type="submit">Add</button>
+  </form>
+
+  <dialog id="sheet" aria-labelledby="sheet-word"><div class="sheet" id="sheet-body"></div></dialog>
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

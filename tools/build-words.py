@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CMU = ROOT / "tools/vendor/cmudict/cmudict.dict"
 EXTRA = ROOT / "words/pron-extra.txt"
+FORMS = ROOT / "words/forms.tsv"
 OUT = ROOT / "data/words.json"
 POS = {"n", "v", "adj", "adv"}
 
@@ -42,12 +43,83 @@ def measure(phones):
     return len(stress), stress, rhyme
 
 
+def spell(w, form, final_stress):
+    """The regular spelling of a form. Irregular ones live in words/forms.tsv."""
+    # "tap" -> "tapping": one vowel then one consonant, in a stressed last syllable.
+    doubles = (len(w) >= 3 and w[-1] not in "aeiouwxy" and w[-2] in "aeiou"
+               and w[-3] not in "aeiou" and final_stress)
+    if form in ("s", "pl"):
+        if re.search(r"(s|x|z|ch|sh)$", w):
+            return w + "es"
+        return w[:-1] + "ies" if re.search(r"[^aeiou]y$", w) else w + "s"
+    if form == "ing":
+        if re.search(r"[^eoy]e$", w):
+            return w[:-1] + "ing"
+        return w + (w[-1] if doubles else "") + "ing"
+    if w.endswith("e"):
+        return w + "d"
+    if re.search(r"[^aeiou]y$", w):
+        return w[:-1] + "ied"
+    return w + (w[-1] if doubles else "") + "ed"
+
+
+def suffix(phones, form):
+    """The regular pronunciation of a form, for words CMUdict does not list."""
+    last = re.sub(r"\d", "", phones[-1])
+    if form == "ing":
+        return phones + ["IH0", "NG"]
+    if form in ("s", "pl"):
+        if last in {"S", "Z", "SH", "ZH", "CH", "JH"}:
+            return phones + ["IH0", "Z"]
+        return phones + (["S"] if last in {"P", "T", "K", "F", "TH"} else ["Z"])
+    if last in {"T", "D"}:
+        return phones + ["IH0", "D"]
+    return phones + (["T"] if last in {"P", "K", "F", "TH", "S", "SH", "CH"} else ["D"])
+
+
+def read_forms():
+    """{(word, form): spelling} from words/forms.tsv."""
+    out = {}
+    if FORMS.exists():
+        for line in FORMS.read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.startswith("#"):
+                word, form, spelling = line.split("\t")
+                out[(word, form)] = spelling
+    return out
+
+
+def make_forms(word, pos, phones, variant, stress, special, cmu, extra, missing, unlisted):
+    """The other forms of a word: verbs get s / ing / past (/ pp), nouns get pl."""
+    wanted = (["s", "ing", "past", "pp"] if "v" in pos else []) + (["pl"] if "n" in pos else [])
+    forms = {}
+    for form in wanted:
+        given = special.get((word, form))
+        if given == "-" or (form == "pp" and not given):
+            continue
+        sp = given or spell(word, form, stress.endswith("1"))
+        # A word read in its second pronunciation ("bow", "bass") keeps it: build from the base.
+        listed = extra.get(sp) or (cmu.get(sp) if variant == 1 else None)
+        if listed:
+            ph = listed[1]
+        elif given and form in ("past", "pp"):
+            missing.append(f"forms.tsv: {sp} ({form} of {word})")
+            continue
+        else:
+            ph = suffix(phones, form)
+            unlisted.append(sp)
+        syl, st, rhyme = measure(ph)
+        if sp != word:
+            forms[form] = {"w": sp, "syl": syl, "stress": st, "rhyme": rhyme}
+    return forms
+
+
 def main():
     cmu = read_prons(CMU)
     extra = read_prons(EXTRA) if EXTRA.exists() else {}
-    words, missing, problems = {}, [], []
+    special = read_forms()
+    words, missing, problems, unlisted = {}, [], [], []
 
-    for tsv in sorted((ROOT / "words").glob("*.tsv")):
+    for tsv in sorted(p for p in (ROOT / "words").glob("*.tsv") if p != FORMS):
         topic = tsv.stem
         for n, line in enumerate(tsv.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip() or line.startswith("#"):
@@ -76,9 +148,14 @@ def main():
                 words[word]["tier"] = min(words[word]["tier"], int(tier))
                 continue
             words[word] = {
-                "w": word, "tier": int(tier), "pos": pos, "topics": {topic: group},
+                "w": word, "n": n, "tier": int(tier), "pos": pos, "topics": {topic: group},
                 "syl": syl, "stress": stress, "rhyme": rhyme, "ph": " ".join(phones),
             }
+            if group != "glue":
+                forms = make_forms(word, pos, phones, variant, stress, special, cmu, extra,
+                                   missing, unlisted)
+                if forms:
+                    words[word]["forms"] = forms
 
     for p in problems:
         print("problem  " + p)
@@ -93,6 +170,10 @@ def main():
     body = ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text("[\n" + body + "\n]\n", encoding="utf-8")
+    if unlisted:
+        print(f"{len(unlisted)} forms are not in CMUdict, so they were spelled and pronounced"
+              " by rule. Worth a read:\n  " + " ".join(sorted(set(unlisted))))
+    print(f"{sum(len(r.get('forms', {})) for r in rows)} word forms")
     by_tier = {t: sum(r["tier"] == t for r in rows) for t in (1, 2, 3)}
     print(f"{len(rows)} words -> {OUT.relative_to(ROOT)}  (tier 1: {by_tier[1]},"
           f" tier 2: {by_tier[2]}, tier 3: {by_tier[3]})")
