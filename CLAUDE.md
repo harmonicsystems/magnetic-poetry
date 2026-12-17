@@ -5,8 +5,9 @@ or on a free board. "Magnetic Poetry" is a working name. Deploys to GitHub Pages
 https://github.com/harmonicsystems/magnetic-poetry (remote uses the `github-harmonicsystems`
 SSH alias).
 
-Status (2026-12-11): the spec, the word-data build, the first topic (music, 298 words) and a
-first phone layout (haiku only, music words only). No PWA parts, no URL preset, no print yet. David's original notes are kept at the bottom; when this spec and those notes
+Status (2026-12-17): the spec, the word-data build, the first topic (music, 298 words) and a
+first phone layout (haiku only, music words only) with undo, drag, trying words in place, pins
+and a reading view. No PWA parts, no URL preset, no print yet. David's original notes are kept at the bottom; when this spec and those notes
 disagree, ask.
 
 ## What exists
@@ -20,7 +21,7 @@ disagree, ask.
 | `words/forms.tsv` | Irregular forms (sing / sang / sung, spectrum / spectra) and forms a word must not have (`-`: no plural of "music"). Everything else is spelled by rule in the build |
 | `words/glue.tsv` | The small words (the, a, and, ...). In the app they sit in their own row, in this file's order, and never run out |
 | `index.html` | Markup and all the CSS. Phone: head, poem lines, buttons, tray, add-a-word. From 820 px wide: poem left, tray right |
-| `js/app.js` | The whole app so far: `FORMS`, the state `S` (saved to `localStorage` `magnetic-poetry`), `deal()` (seeded, balanced across a topic's groups, placed tiles stay), `neighbors()` (the families in the tap sheet), `render()` / `renderSheet()`, one click handler |
+| `js/app.js` | The whole app so far: `FORMS`, the state `S` (saved to `localStorage` `magnetic-poetry`), `deal()` (seeded, balanced across a topic's groups, placed and pinned tiles stay), `neighbors()` (the families in the tap sheet), `commit()` / `undo()` / `redo()`, `render()` / `renderSheet()`, one click handler, hold-to-drag |
 | `data/words.json` | Generated, committed. Per word: `tier`, `pos`, `topics` (topic → group), `syl`, `stress`, `rhyme` (from the last primary stress to the end), `ph` |
 
 Never edit `data/words.json` by hand: change a `.tsv` or `pron-extra.txt` and rebuild.
@@ -33,7 +34,23 @@ How the layout behaves today:
   its count ("4 of 5") makes it the active line.
 - Tapping a placed word opens the sheet: Rhymes, Starts alike, More <group> words, Same beat
   (each only when it has words in the current tier; each chip shows its syllable count), then
-  Earlier / Later / Line up / Line down / Back to tray. Picking a chip swaps the word in place.
+  Earlier / Later / Line up / Line down. "Back to tray" and "Done" sit in the sheet's pinned head.
+- **Trying a word** (2026-12-17): the sheet covers only the tray (the right-hand panel from
+  820 px), so the poem stays in view. Picking a chip tries it in the line (dashed edge, counts
+  update) while the families stay those of the word the sheet opened on. "Keep <word>" makes
+  the tried word the new starting point; "Back to <word>" restores the original; Done or a tap
+  elsewhere keeps what is showing. Each kept swap is one undo step.
+- **Undo / Redo** cover every change (placing, swaps, moves, drags, pins, new words, tier,
+  clear). Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z too. History is in memory only: a reload keeps the
+  poem and starts a fresh history.
+- **Hold to drag** (ported from `sandbox/` with its default feel: lift after 400 ms, smooth
+  settle): any placed, tray or small word can be carried to a place in any line, or back to
+  the tray. Touch uses touch events on the touched node, the mouse uses pointer events; a short
+  tap still does what it did. No movement under prefers-reduced-motion.
+- **Pin words**: in the tray, "Pin words" makes taps pin instead of place; pinned words (a dot)
+  survive New words, and the deal fills the rest.
+- **Read** hides the tray, counts and tile edges and shows the poem as plain lines.
+- Focus is put back on the same control after each redraw (a swap used to drop it on the body).
 - **Word forms** (2026-12-11, David's request): the sheet's first family is "Change its form".
   Verbs carry s / ing / past (and pp when it differs: sung, shaken), nouns a plural; 474 forms
   in all, each with its own syllables and rhyme key, so "singing" rhymes with "ringing".
@@ -44,7 +61,8 @@ How the layout behaves today:
   (louder, loudest). Typing a form ("melodies") is recognised as the listed word's form.
 - A typed word gets a dashed edge and a guessed syllable count the writer can nudge in the
   sheet. "More <group> words" stands in for meaning until there is thesaurus data.
-- Checked in Chromium at 390 px and 1469 px wide (2026-12-11). **Not yet tried on a phone.**
+- Checked in Chromium at 390 px and 1469 px wide (2026-12-11), and at iPhone 13 emulation and
+  1280 px (2026-12-17). **Not yet tried on a phone.**
 
 ## The idea
 
