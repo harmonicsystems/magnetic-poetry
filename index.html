@@ -54,16 +54,33 @@
     border: 1px solid var(--edge); border-radius: 4px; padding: 0 11px; min-height: 44px;
     box-shadow: 0 1px 0 var(--edge);
   }
+  .tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .15s; }
   .tile.typed { border-style: dashed; }
+  .tile.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tile.trying { outline: 2px dashed var(--accent); outline-offset: 1px; background: var(--accent-bg); }
+  .tile.pressing { transform: scale(.96); }
+  .tile.hidden { visibility: hidden; }
+  .tile.pinned { border-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+  .tile.pinned::after { content: "•"; color: var(--accent); margin-left: 5px; }
+  #ghost { position: fixed; left: 0; top: 0; z-index: 10; pointer-events: none; }
+  #ghost .tile { transform: scale(1.06); box-shadow: 0 8px 18px rgb(0 0 0 / .18); }
   .tile sub { font: 11px ui-monospace, Menlo, monospace; color: var(--soft); margin-left: 5px; vertical-align: baseline; }
 
+  .line .gap { align-self: stretch; min-height: 44px; border: 1px dashed var(--accent); border-radius: 4px; background: var(--accent-bg); }
+  .tip { color: var(--soft); font-size: 14px; margin: 2px 8px; }
+
   .bar { grid-area: bar; display: flex; gap: 8px; padding: 6px 16px 10px; }
-  .bar button, #add button, .acts button, #done {
+  .bar button:disabled { opacity: .35; cursor: default; }
+  .bar button, #add button, .acts button, .sheet-head button, .traybar button {
     background: none; border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; font-size: 14px; min-height: 40px;
   }
   .bar .push { margin-left: auto; }
 
   #tray { grid-area: tray; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--edge); min-height: 0; }
+  .traybar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; flex-wrap: wrap; }
+  .traybar .push { margin-left: auto; }
+  #pin-hint { color: var(--soft); font-size: 13px; order: 3; flex-basis: 100%; }
+  .pinning #kit .tile:not(.pinned) { border-style: dotted; }
   #glue { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px; border-bottom: 1px solid var(--edge); scrollbar-width: none; }
   #glue .tile { flex: none; font-size: 17px; min-height: 40px; }
   #kit { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; }
@@ -72,15 +89,27 @@
   #add { grid-area: add; display: flex; gap: 8px; padding: 8px 12px 10px; background: var(--panel); }
   #add input { flex: 1; min-width: 0; background: var(--tile); border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; font-size: 16px; }
 
+  /* The sheet opens over the tray only, so the poem stays in view while words are tried. */
   dialog {
-    border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 76dvh;
+    position: fixed; inset: auto 0 0 0; z-index: 5; border: 0; padding: 0; margin: 0 auto;
+    width: 100%; max-width: 560px; max-height: min(56dvh, calc(100dvh - 300px)); min-height: 240px;
     background: var(--bg); color: var(--ink); border-radius: 16px 16px 0 0; overflow-y: auto;
+    box-shadow: 0 -6px 24px rgb(0 0 0 / .14); border-top: 1px solid var(--edge);
   }
-  dialog::backdrop { background: rgb(0 0 0 / .28); }
-  .sheet { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
-  .sheet-head { display: flex; align-items: baseline; gap: 10px; }
+  .sheet { padding: 0 16px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
+  .sheet-head { position: sticky; top: 0; background: var(--bg); padding: 14px 0 10px; border-bottom: 1px solid var(--edge); display: grid; gap: 8px; z-index: 1; }
+  .sheet-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .sheet-head h2 { font: 26px var(--tile-font); margin: 0; }
-  .sheet-head p { margin: 0; color: var(--soft); font-size: 14px; flex: 1; }
+  .sheet-head h2:focus { outline: none; }
+  .sheet-head p { margin: 0; color: var(--soft); font-size: 14px; flex: 1; white-space: nowrap; }
+  .trying-row button[data-act="keep"] { background: var(--accent-bg); border-color: var(--accent); }
+  .chips .tile[aria-pressed="true"] { outline: 2px dashed var(--accent); outline-offset: 1px; }
+
+  /* Reading view: only the words. */
+  .reading header label, .reading .bar button:not(#read, #copy), .reading #tray, .reading #add, .reading .count, .reading .hint, .reading .tip { display: none; }
+  .reading #poem { padding: 24px 28px; gap: 4px; }
+  .reading .line { background: none; border-left-color: transparent; min-height: 1.6em; padding: 2px 0; gap: .3em; }
+  .reading .line .tile { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; font-size: 24px; cursor: default; pointer-events: none; }
   .sheet h3 { font: 600 13px var(--ui-font); color: var(--soft); margin: 0 0 6px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--edge); padding-top: 14px; }
@@ -104,7 +133,8 @@
     .tile { font-size: 21px; }
     #tray { border-top: 0; border-left: 1px solid var(--edge); }
     #add { border-left: 1px solid var(--edge); }
-    dialog { margin: auto; border-radius: 16px; }
+    dialog { inset: 0 0 0 auto; margin: 0; width: min(420px, 45vw); max-height: none; height: 100dvh; border-radius: 0; border-top: 0; border-left: 1px solid var(--edge); box-shadow: -6px 0 24px rgb(0 0 0 / .1); }
+    .reading .line .tile { font-size: 28px; }
   }
 </style>
 </head>
@@ -123,12 +153,19 @@
   <section id="poem" aria-label="Your poem"></section>
 
   <div class="bar">
+    <button id="undo" type="button" disabled>Undo</button>
+    <button id="redo" type="button" disabled>Redo</button>
     <button id="copy" type="button">Copy</button>
-    <button id="clear" type="button">Clear lines</button>
-    <button id="redeal" type="button" class="push">New words</button>
+    <button id="clear" type="button">Clear</button>
+    <button id="read" type="button" class="push" aria-pressed="false">Read</button>
   </div>
 
   <section id="tray" aria-label="Word tiles">
+    <div class="traybar">
+      <button id="pin" type="button" aria-pressed="false">Pin words</button>
+      <span id="pin-hint" hidden>Tap words to keep them through New words</span>
+      <button id="redeal" type="button" class="push">New words</button>
+    </div>
     <div id="glue" aria-label="Small words, these never run out"></div>
     <div id="kit" aria-label="Music words"></div>
   </section>

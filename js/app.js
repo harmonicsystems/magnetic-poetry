@@ -96,22 +96,25 @@ function fresh() {
 }
 
 const tile = (w, typed = false) => ({ id: S.next++, w, typed, syl: entry(w)?.syl ?? guessSyllables(w) });
+const isGlue = t => !!row(t.w)?.topics.glue;
 
-/** Deal the tray: a balanced draw across the topic's groups. Placed tiles stay put. */
+/** Deal the tray: a balanced draw across the topic's groups. Placed and pinned tiles stay put. */
 function deal() {
   const rnd = rng(S.seed);
-  const placed = new Set(S.lines.flat().map(t => row(t.w)?.w ?? t.w));
+  const pinned = S.tray.filter(t => t.pin);
+  const keep = new Set([...S.lines.flat(), ...pinned].map(t => row(t.w)?.w ?? t.w));
   const groups = {};
   for (const r of WORDS) {
     const g = r.topics[TOPIC];
-    if (g && r.tier <= S.tier && !placed.has(r.w)) (groups[g] ||= []).push(r.w);
+    if (g && r.tier <= S.tier && !keep.has(r.w)) (groups[g] ||= []).push(r.w);
   }
   const lists = Object.keys(groups).sort().map(g => shuffle(groups[g], rnd));
   const kit = [];
-  while (kit.length < KIT && lists.some(l => l.length)) {
-    for (const l of lists) if (l.length && kit.length < KIT) kit.push(l.pop());
+  const size = Math.max(0, KIT - pinned.length);
+  while (kit.length < size && lists.some(l => l.length)) {
+    for (const l of lists) if (l.length && kit.length < size) kit.push(l.pop());
   }
-  S.tray = shuffle(kit, rnd).map(w => tile(w));
+  S.tray = [...pinned, ...shuffle(kit, rnd).map(w => tile(w))];
 }
 
 function save() {
@@ -135,32 +138,96 @@ function find(id) {
   return null;
 }
 
+// ---------- undo and redo
+
+// Every change to the poem or the tray goes through commit(), which keeps the state before it.
+// The history lives in memory only: a reload keeps the poem but starts a fresh history.
+let past = [];
+let future = [];
+const HISTORY = 200;
+
+function remember(before) {
+  if (before === JSON.stringify(S)) return;
+  past.push(before);
+  if (past.length > HISTORY) past.shift();
+  future = [];
+}
+
+function commit(fn) {
+  const before = JSON.stringify(S);
+  fn();
+  remember(before);
+  render();
+}
+
+function travel(from, to) {
+  closeSheet();
+  if (!from.length) return;
+  to.push(JSON.stringify(S));
+  S = JSON.parse(from.pop());
+  render();
+}
+const undo = () => travel(past, future);
+const redo = () => travel(future, past);
+
 // ---------- drawing
+
+let reading = false;        // the reading view: just the words
+let pinning = false;        // tapping tray words pins them instead of placing them
+let gap = null;             // while a tile is carried: { line, index, width } where it would land
 
 const tileButton = (t, extra = {}) =>
   el('button', { type: 'button', className: 'tile' + (t.typed ? ' typed' : ''), textContent: show(t.w), ...extra });
 
-function render() {
+/** Rebuilding the page drops focus on the floor. Put it back on the same control, if it is still there. */
+function keepFocus(draw) {
+  const a = document.activeElement;
+  const key = a && a !== document.body ? Object.entries(a.dataset ?? {})[0] : null;
+  const id = a?.id;
+  const trayAt = a?.dataset?.tray ? [...$('kit').children].indexOf(a) : -1;
+  draw();
+  if (!a || a === document.body || document.contains(a)) return;
+  let next = id ? $(id) : key ? document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`) : null;
+  // A tray word just went into the poem: stay in the tray, on the word that took its place.
+  if (!next && trayAt >= 0) next = $('kit').children[Math.min(trayAt, $('kit').children.length - 1)];
+  next?.focus({ preventScroll: true });
+}
+
+function render() { keepFocus(draw); }
+
+function draw() {
   const form = FORMS[S.form];
   $('form').textContent = form.name;
   $('tier').value = S.tier;
+  document.body.classList.toggle('reading', reading);
+  document.body.classList.toggle('pinning', pinning);
 
-  $('poem').replaceChildren(...S.lines.map((line, l) => {
+  const trying = open && anchor && S.lines.flat().find(t => t.id === open)?.w !== anchor.w;
+  const lines = S.lines.map((line, l) => {
     const n = line.reduce((sum, t) => sum + t.syl, 0);
     const box = el('div', { className: 'line' + (l === S.active ? ' active' : '') });
     box.dataset.line = l;
-    for (const t of line) {
+    line.forEach((t, i) => {
+      if (gap?.line === l && gap.index === i) box.append(gapBox());
       const b = tileButton(t);
       b.dataset.placed = t.id;
+      if (t.id === open) b.classList.add(trying ? 'trying' : 'sel');
       box.append(b);
-    }
-    if (!line.length && l === S.active) box.append(el('span', { className: 'hint', textContent: 'Tap a word below' }));
+    });
+    if (gap?.line === l && gap.index >= line.length) box.append(gapBox());
+    if (!line.length && l === S.active && !gap) box.append(el('span', { className: 'hint', textContent: 'Tap a word below' }));
     const count = el('button', { type: 'button', className: 'count', textContent: `${n} of ${form.lines[l]}` });
+    count.dataset.count = l;
     count.setAttribute('aria-label', `Line ${l + 1}: ${n} of ${form.lines[l]} syllables. Write on this line.`);
     count.setAttribute('aria-pressed', l === S.active);
     box.append(count);
     return box;
-  }));
+  });
+  // Until the writer has opened a word once, say what a placed word can do.
+  if (!S.explored && S.lines.some(line => line.some(t => !isGlue(t)))) {
+    lines.push(el('p', { className: 'tip', textContent: 'Tap a word in your poem to try related words in its place. Hold a word to drag it.' }));
+  }
+  $('poem').replaceChildren(...lines);
 
   $('glue').replaceChildren(...WORDS.filter(r => r.topics.glue).sort((a, b) => a.n - b.n).map(r => {
     const b = tileButton({ w: r.w });
@@ -171,114 +238,225 @@ function render() {
   $('kit').replaceChildren(...S.tray.map(t => {
     const b = tileButton(t);
     b.dataset.tray = t.id;
+    if (t.pin) b.classList.add('pinned');
+    if (pinning || t.pin) b.setAttribute('aria-pressed', !!t.pin);
+    if (t.pin) b.setAttribute('aria-label', `${show(t.w)}, pinned`);
     return b;
   }));
-  save();
+
+  $('undo').disabled = !past.length;
+  $('redo').disabled = !future.length;
+  $('read').textContent = reading ? 'Write' : 'Read';
+  $('read').setAttribute('aria-pressed', reading);
+  $('pin').textContent = pinning ? 'Done pinning' : 'Pin words';
+  $('pin').setAttribute('aria-pressed', pinning);
+  $('pin-hint').hidden = !pinning;
+  if (!G?.lifted) save();
+}
+
+function gapBox() {
+  const g = el('span', { className: 'gap' });
+  g.style.width = gap.width + 'px';
+  return g;
+}
+
+// ---------- the sheet: try related words in place
+
+let anchor = null;          // the word the sheet opened on (or last kept): { w, syl, typed }
+let sheetBefore = null;     // the state when that word was opened, for one undo step per kept swap
+
+const openTile = () => { const at = find(open); return at && S.lines[at[0]][at[1]]; };
+
+function openSheet(id) {
+  if (open && open !== id) closeSheet();
+  if (open !== id) {
+    open = id;
+    const t = openTile();
+    anchor = { w: t.w, syl: t.syl, typed: t.typed };
+    sheetBefore = JSON.stringify(S);
+    S.explored = true;
+    $('sheet').show();
+  }
+  render();
+  renderSheet();
+  $('sheet-word').focus({ preventScroll: true });
+}
+
+/** Keep whatever word is showing: a swap being tried becomes one undo step. */
+function settleSheet() {
+  if (!open) return;
+  const t = openTile();
+  if (t && anchor && t.w !== anchor.w) {
+    past.push(sheetBefore);
+    if (past.length > HISTORY) past.shift();
+    future = [];
+  }
+  if (t) anchor = { w: t.w, syl: t.syl, typed: t.typed };
+  sheetBefore = JSON.stringify(S);
+}
+
+function closeSheet() {
+  if (!open) return;
+  settleSheet();
+  open = null;
+  anchor = null;
+  $('sheet').close();
+  render();
 }
 
 function renderSheet() {
   const at = find(open);
-  if (!at) return $('sheet').close();
-  const [l, i] = at;
+  if (!at) return closeSheet();
+  keepFocus(() => drawSheet(at));
+}
+
+function drawSheet([l, i]) {
   const t = S.lines[l][i];
+  const trying = t.w !== anchor.w;
   const body = $('sheet-body');
   const act = (label, name, disabled = false) => {
     const b = el('button', { type: 'button', textContent: label, disabled });
     b.dataset.act = name;
     return b;
   };
+  const plural = n => `${n} syllable${n === 1 ? '' : 's'}`;
 
-  const forms = otherForms(t.w);
-  const families = [...(forms.length ? [['Change its form', forms]] : []), ...neighbors(t.w)].map(([name, list]) => el('section', {},
+  // The families stay those of the word the sheet opened on, so trying "solo" for "banjo"
+  // leaves banjo's other neighbors in reach. Keep makes the tried word the new starting point.
+  const forms = otherForms(anchor.w);
+  const families = [...(forms.length ? [['Change its form', forms]] : []), ...neighbors(anchor.w)].map(([name, list]) => el('section', {},
     el('h3', { textContent: name }),
     el('div', { className: 'chips' }, ...list.map(r => {
       const b = tileButton({ w: r.w });
       b.dataset.swap = r.w;
       b.append(el('sub', { textContent: r.syl }));
-      b.setAttribute('aria-label', `${show(r.w)}, ${r.syl} syllable${r.syl === 1 ? '' : 's'}`);
+      b.setAttribute('aria-label', `Try ${show(r.w)}, ${plural(r.syl)}`);
+      b.setAttribute('aria-pressed', r.w === t.w);
       return b;
     }))));
 
+  const head = el('div', { className: 'sheet-head' },
+    el('div', { className: 'sheet-row' },
+      el('h2', { id: 'sheet-word', tabIndex: -1, textContent: show(t.w) }),
+      el('p', { textContent: plural(t.syl) }),
+      act('Back to tray', 'remove'),
+      el('button', { type: 'button', id: 'done', textContent: 'Done' })));
+  if (trying) {
+    head.append(el('div', { className: 'sheet-row trying-row' },
+      act(`Keep ${show(t.w)}`, 'keep'),
+      act(`Back to ${show(anchor.w)}`, 'revert')));
+  }
+
   body.replaceChildren(
-    el('div', { className: 'sheet-head' },
-      el('h2', { id: 'sheet-word', textContent: show(t.w) }),
-      el('p', { textContent: `${t.syl} syllable${t.syl === 1 ? '' : 's'}` }),
-      el('button', { type: 'button', id: 'done', textContent: 'Done' })),
+    head,
     ...(families.length ? families : [el('p', {
       className: 'quiet',
-      textContent: row(t.w) ? 'No related words at this level yet.' : 'This is your own word, so there are no related words for it yet.',
+      textContent: row(anchor.w) ? 'No related words at this level yet.' : 'This is your own word, so there are no related words for it yet.',
     })]),
     el('div', { className: 'acts' },
       act('Earlier', 'left', i === 0),
       act('Later', 'right', i === S.lines[l].length - 1),
       act('Line up', 'up', l === 0),
       act('Line down', 'down', l === S.lines.length - 1),
-      act('Back to tray', 'remove'),
       ...(row(t.w) ? [] : [act('One syllable fewer', 'less', t.syl <= 1), act('One syllable more', 'more')])));
 }
 
 let toastTimer;
-function toast(text, undo) {
+function toast(text, undoIt) {
   clearTimeout(toastTimer);
   const box = $('toast');
   box.replaceChildren(text);
-  if (undo) box.append(el('button', { type: 'button', textContent: 'Undo', onclick: () => { undo(); box.replaceChildren(); } }));
-  toastTimer = setTimeout(() => box.replaceChildren(), undo ? 7000 : 2500);
+  if (undoIt) box.append(el('button', { type: 'button', textContent: 'Undo', onclick: () => { undoIt(); box.replaceChildren(); } }));
+  toastTimer = setTimeout(() => box.replaceChildren(), undoIt ? 7000 : 2500);
 }
 
 // ---------- doing
 
 function place(t) {
-  S.lines[S.active].push(t);
-  render();
+  commit(() => S.lines[S.active].push(t));
 }
 
 function sheetAct(name) {
-  const [l, i] = find(open);
-  const line = S.lines[l];
-  const t = line[i];
-  if (name === 'left') [line[i - 1], line[i]] = [line[i], line[i - 1]];
-  if (name === 'right') [line[i + 1], line[i]] = [line[i], line[i + 1]];
-  if (name === 'up' || name === 'down') {
-    line.splice(i, 1);
-    S.active = l + (name === 'up' ? -1 : 1);
-    S.lines[S.active].push(t);
+  const t = openTile();
+  if (name === 'keep') { settleSheet(); render(); return renderSheet(); }
+  if (name === 'revert') {
+    Object.assign(t, anchor);
+    render();
+    return renderSheet();
   }
-  if (name === 'less') t.syl -= 1;
-  if (name === 'more') t.syl += 1;
+  settleSheet();
   if (name === 'remove') {
-    line.splice(i, 1);
-    if (!row(t.w)?.topics.glue) S.tray.unshift(t);
-    $('sheet').close();
+    commit(() => {
+      const [l, i] = find(open);
+      S.lines[l].splice(i, 1);
+      if (!isGlue(t)) S.tray.unshift(t);
+    });
+    return closeSheet();
   }
-  render();
-  if ($('sheet').open) renderSheet();
+  commit(() => {
+    const [l, i] = find(open);
+    const line = S.lines[l];
+    if (name === 'left') [line[i - 1], line[i]] = [line[i], line[i - 1]];
+    if (name === 'right') [line[i + 1], line[i]] = [line[i], line[i + 1]];
+    if (name === 'up' || name === 'down') {
+      line.splice(i, 1);
+      S.active = l + (name === 'up' ? -1 : 1);
+      S.lines[S.active].push(t);
+    }
+    if (name === 'less') t.syl -= 1;
+    if (name === 'more') t.syl += 1;
+  });
+  sheetBefore = JSON.stringify(S);
+  anchor = { w: t.w, syl: t.syl, typed: t.typed };
+  renderSheet();
 }
 
 document.addEventListener('click', e => {
+  if (performance.now() < quietUntil) return;           // the click a browser sends after a drag
   const b = e.target.closest('button');
   const d = b?.dataset ?? {};
-  if (d.placed) { open = +d.placed; renderSheet(); return $('sheet').showModal(); }
+  // A tap outside the sheet keeps what is showing and closes it, then does what it does.
+  if (open && !e.target.closest('#sheet, #toast') && !d.placed) closeSheet();
+  if (d.placed) return openSheet(+d.placed);
   if (d.tray) {
     const i = S.tray.findIndex(t => t.id === +d.tray);
-    return place(S.tray.splice(i, 1)[0]);
+    if (pinning) return commit(() => { S.tray[i].pin = !S.tray[i].pin; });
+    return commit(() => S.lines[S.active].push(S.tray.splice(i, 1)[0]));
   }
   if (d.glue) return place(tile(d.glue));
-  if (d.swap) {                      // the hinge: the tile swings to a neighbor, in place
-    const [l, i] = find(open);
-    Object.assign(S.lines[l][i], { w: d.swap, syl: entry(d.swap).syl, typed: false });
+  if (d.swap) {                      // the hinge: try a neighbor in place, in the line
+    const t = openTile();
+    Object.assign(t, { w: d.swap, syl: entry(d.swap).syl, typed: false });
     render();
     return renderSheet();
   }
   if (d.act) return sheetAct(d.act);
-  if (b?.id === 'done' || e.target === $('sheet')) return $('sheet').close();
+  if (b?.id === 'done') return closeSheet();
   const line = e.target.closest('.line');
-  if (line) { S.active = +line.dataset.line; render(); }
+  if (line && !reading) { S.active = +line.dataset.line; render(); }
 });
 
-$('tier').addEventListener('change', e => { S.tier = +e.target.value; deal(); render(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && open) { closeSheet(); return; }
+  if (e.target.closest?.('input, select')) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); return redo(); }
+});
 
-$('redeal').addEventListener('click', () => { S.seed = (S.seed + 1) >>> 0; deal(); render(); });
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+
+$('tier').addEventListener('change', e => commit(() => { S.tier = +e.target.value; deal(); }));
+
+$('redeal').addEventListener('click', () => {
+  pinning = false;
+  commit(() => { S.seed = (S.seed + 1) >>> 0; deal(); });
+});
+
+$('pin').addEventListener('click', () => { pinning = !pinning; render(); });
+
+$('read').addEventListener('click', () => { closeSheet(); reading = !reading; pinning = false; render(); });
 
 $('copy').addEventListener('click', async () => {
   const text = S.lines.map(line => line.map(t => show(t.w)).join(' ')).join('\n');
@@ -288,14 +466,14 @@ $('copy').addEventListener('click', async () => {
 
 $('clear').addEventListener('click', () => {
   if (!S.lines.flat().length) return;
-  const before = JSON.stringify(S);
-  for (const line of S.lines) {
-    S.tray.unshift(...line.filter(t => !row(t.w)?.topics.glue));
-    line.length = 0;
-  }
-  S.active = 0;
-  render();
-  toast('Lines cleared', () => { S = JSON.parse(before); render(); });
+  commit(() => {
+    for (const line of S.lines) {
+      S.tray.unshift(...line.filter(t => !isGlue(t)));
+      line.length = 0;
+    }
+    S.active = 0;
+  });
+  toast('Lines cleared', undo);
 });
 
 $('add').addEventListener('submit', e => {
@@ -305,6 +483,156 @@ $('add').addEventListener('submit', e => {
   $('word').value = '';
   place(tile(row(w) ? w.toLowerCase() : w, !row(w)));
 });
+
+// ---------- hold, carry, drop (from sandbox/, with its default feel: lift, then a smooth settle)
+
+const HOLD = 400;           // ms before a held tile lifts
+let G = null;               // the gesture under way
+let quietUntil = 0;         // swallow the click a browser sends after a drag ends
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Touch drives touch and the pointer drives the mouse: pointer events alone cancel the moment
+// a browser starts to scroll, and a lifted tile must stop the scroll instead. A tap that never
+// lifts is left alone, so the ordinary click handler above does the work.
+function start(target, x, y, pid) {
+  const e = target.closest?.('[data-placed], [data-tray], [data-glue]');
+  if (!e || G || reading || pinning || e.closest('#sheet')) return false;
+  G = { e, x, y, pid, lifted: false, inPoem: !!e.closest('#poem') };
+  e.classList.add('pressing');
+  G.timer = setTimeout(lift, HOLD);
+  return true;
+}
+
+function move(x, y) {
+  if (!G.lifted) { if (Math.hypot(x - G.x, y - G.y) > 10) cancel(); return; }
+  carry(x, y);
+}
+
+function end(x, y) {
+  if (G.lifted) { quietUntil = performance.now() + 400; return drop(x, y); }
+  cancel();
+}
+
+function cancel() {
+  clearTimeout(G.timer);
+  G.off?.();
+  G.e.classList.remove('pressing');
+  G = null;
+}
+
+document.addEventListener('pointerdown', ev => { if (ev.pointerType !== 'touch' && ev.button === 0) start(ev.target, ev.clientX, ev.clientY, 'mouse'); });
+document.addEventListener('pointermove', ev => { if (G?.pid === 'mouse' && ev.pointerType !== 'touch') move(ev.clientX, ev.clientY); });
+document.addEventListener('pointerup', ev => { if (G?.pid === 'mouse' && ev.pointerType !== 'touch') end(ev.clientX, ev.clientY); });
+
+const touchOf = (ev, id) => [...ev.changedTouches].find(t => t.identifier === id);
+// Lifting re-renders the board, which takes the touched element out of the page. Its touch
+// events keep going to that element but no longer bubble, so listen on the element itself.
+function onTouchMove(ev) {
+  const t = G && touchOf(ev, G.pid);
+  if (!t) return;
+  if ((G.lifted || G.inPoem) && ev.cancelable) ev.preventDefault();
+  move(t.clientX, t.clientY);
+}
+function onTouchEnd(ev) {
+  const t = G && touchOf(ev, G.pid);
+  if (!t) return;
+  if (G.lifted && ev.cancelable) ev.preventDefault();   // no click after a drop
+  if (ev.type === 'touchcancel') { if (G.lifted) drop(); else cancel(); }
+  else end(t.clientX, t.clientY);
+}
+document.addEventListener('touchstart', ev => {
+  if (ev.touches.length > 1) { if (G && !G.lifted) cancel(); return; }
+  const t = ev.changedTouches[0];
+  if (!start(ev.target, t.clientX, t.clientY, t.identifier)) return;
+  const node = ev.target, opt = { passive: false };
+  node.addEventListener('touchmove', onTouchMove, opt);
+  node.addEventListener('touchend', onTouchEnd, opt);
+  node.addEventListener('touchcancel', onTouchEnd, opt);
+  G.off = () => ['touchmove', 'touchend', 'touchcancel'].forEach(k => node.removeEventListener(k, k === 'touchmove' ? onTouchMove : onTouchEnd, opt));
+}, { passive: true });
+document.addEventListener('contextmenu', ev => { if (ev.target.closest('.tile')) ev.preventDefault(); });
+
+function lift() {
+  closeSheet();
+  const { e } = G;
+  const r = e.getBoundingClientRect();
+  e.classList.remove('pressing');
+  Object.assign(G, { lifted: true, lx: G.x, ly: G.y, rect: r, before: JSON.stringify(S) });
+
+  // What is carried: a placed or tray tile, or a new copy of a small word.
+  if (e.dataset.glue) G.tile = tile(e.dataset.glue);
+  else {
+    const id = +(e.dataset.placed || e.dataset.tray);
+    const at = find(id);
+    if (at) {
+      G.tile = S.lines[at[0]].splice(at[1], 1)[0];
+      gap = { line: at[0], index: at[1], width: r.width };   // nothing jumps until you move
+    } else G.tile = S.tray.splice(S.tray.findIndex(t => t.id === id), 1)[0];
+  }
+  G.target = gap ? { line: gap.line, index: gap.index } : null;
+
+  const face = e.cloneNode(true);
+  face.classList.remove('pressing', 'sel', 'trying');
+  face.style.width = r.width + 'px';
+  G.ghost = el('div', { id: 'ghost' }, face);
+  G.ghost.setAttribute('aria-hidden', 'true');
+  document.body.append(G.ghost);
+  placeGhost(r.left, r.top);
+  render();
+}
+
+function placeGhost(x, y, ghost = G.ghost) { ghost.style.transform = `translate(${x}px, ${y}px)`; }
+
+function carry(x, y) {
+  G.lx = x; G.ly = y;
+  placeGhost(G.rect.left + x - G.x, G.rect.top + y - G.y);
+  const t = targetAt(x, y);
+  if ((t && G.target && t.line === G.target.line && t.index === G.target.index) || (!t && !G.target)) return;
+  G.target = t;
+  gap = t ? { ...t, width: G.rect.width } : null;
+  render();
+}
+
+/** Where a tile let go at (x, y) would land: a line and a place in it, or null for the tray. */
+function targetAt(x, y) {
+  const tray = $('tray').getBoundingClientRect();
+  if (x >= tray.left && x <= tray.right && y >= tray.top + 10 && y <= tray.bottom) return null;
+  let best = null, dist = Infinity;
+  for (const l of document.querySelectorAll('.line')) {
+    const r = l.getBoundingClientRect();
+    const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    if (d < dist) { dist = d; best = l; }
+  }
+  if (!best) return null;
+  const tiles = [...best.querySelectorAll('[data-placed]')];
+  let index = tiles.length;
+  for (let k = 0; k < tiles.length; k++) {
+    const r = tiles[k].getBoundingClientRect();
+    if (y < r.top || (y <= r.bottom && x < r.left + r.width / 2)) { index = k; break; }
+  }
+  return { line: +best.dataset.line, index };
+}
+
+function drop() {
+  const g = G;
+  g.off?.();
+  G = null;
+  gap = null;
+  const t = g.target;
+  if (t) { S.lines[t.line].splice(t.index, 0, g.tile); S.active = t.line; }
+  else if (!isGlue(g.tile)) S.tray.unshift(g.tile);        // a small word let go on the tray just goes
+  remember(g.before);
+  render();
+
+  const dest = document.querySelector(`[data-placed="${g.tile.id}"], [data-tray="${g.tile.id}"]`);
+  if (!dest || still.matches) return g.ghost.remove();
+  const from = g.ghost.getBoundingClientRect(), to = dest.getBoundingClientRect();
+  dest.classList.add('hidden');
+  g.ghost.animate([{ transform: `translate(${from.left}px, ${from.top}px)` }, { transform: `translate(${to.left}px, ${to.top}px)` }],
+    { duration: 320, easing: 'cubic-bezier(.2, .8, .2, 1)' })
+    .onfinish = () => { dest.classList.remove('hidden'); g.ghost.remove(); };
+  placeGhost(to.left, to.top, g.ghost);
+}
 
 // ---------- start
 
